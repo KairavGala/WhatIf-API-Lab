@@ -1,0 +1,24 @@
+# Dependencies (Vercel builds on remote serverless runners)
+node_modules/
+
+# Local build artifacts
+dist/
+
+# Secret-bearing environment variables (NEVER upload to Vercel)
+.env
+.env.local
+.env.*.local
+.env.development
+.env.production
+.env.test
+
+# Explicitly ensure .env.example is included as documentation
+!.env.example
+
+# Local test suite (not needed in runtime deployment)
+tests/
+
+# System and logs
+*.log
+.DS_Store
+Thumbs.db

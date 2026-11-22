@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+
+# Production build output
+dist/
+
+# Vercel deployment artifacts
+.vercel
+
+# Local environment variables (contains secrets - NEVER commit)
+.env
+.env.local
+.env.*.local
+.env.development
+.env.production
+.env.test
+
+# Explicitly ensure .env.example is NOT ignored and can be safely committed
+!.env.example
+
+# Logs and system files
+*.log
+.DS_Store
+Thumbs.db
