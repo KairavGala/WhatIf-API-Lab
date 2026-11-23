@@ -4,7 +4,7 @@ import {
   applyChangesToSimulation,
   applyProposal,
 } from '../simulation.js';
-import { createErrorResponse } from '../errors.js';
+import { createErrorResponse, AppError } from '../errors.js';
 
 export async function handleSimulationTest(request: Request): Promise<Response> {
   if (request.method !== 'POST') {
@@ -42,32 +42,39 @@ export async function handleSimulationTest(request: Request): Promise<Response> 
       }
     : INITIAL_SIMULATION_STATE;
 
-  let result;
-  if (proposal) {
-    result = applyProposal(proposal, currentSimulationState);
-  } else if (directChanges && directChanges.length > 0) {
-    result = applyChangesToSimulation(currentSimulationState, directChanges);
-  } else {
-    // Default demonstration change: price to 600
-    result = applyChangesToSimulation(currentSimulationState, [
-      { variable_id: 'product_price', value: 600 },
-    ]);
+  try {
+    let result;
+    if (proposal) {
+      result = applyProposal(proposal, currentSimulationState);
+    } else if (directChanges && directChanges.length > 0) {
+      result = applyChangesToSimulation(currentSimulationState, directChanges);
+    } else {
+      // Default demonstration change: price to 600
+      result = applyChangesToSimulation(currentSimulationState, [
+        { variable_id: 'product_price', value: 600 },
+      ]);
+    }
+
+    const body = {
+      ok: true,
+      engine: 'Deterministic TypeScript Simulation Engine',
+      aiCalculated: false,
+      deterministicVerification: true,
+      result,
+      timestamp: new Date().toISOString(),
+    };
+
+    return new Response(JSON.stringify(body, null, 2), {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store, max-age=0',
+      },
+    });
+  } catch (err: unknown) {
+    if (err instanceof AppError) {
+      return createErrorResponse(err.category, err.message, err.statusCode, err.upstreamStatus, err.details);
+    }
+    return createErrorResponse('INTERNAL_ERROR', (err as Error)?.message || 'Unknown error');
   }
-
-  const body = {
-    ok: true,
-    engine: 'Deterministic TypeScript Simulation Engine',
-    aiCalculated: false,
-    deterministicVerification: true,
-    result,
-    timestamp: new Date().toISOString(),
-  };
-
-  return new Response(JSON.stringify(body, null, 2), {
-    status: 200,
-    headers: {
-      'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'no-store, max-age=0',
-    },
-  });
 }

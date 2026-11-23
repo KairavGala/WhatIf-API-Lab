@@ -324,7 +324,7 @@ export default function App() {
           <div className="card-header">
             <h2 className="card-title">5. Deterministic Simulation Handoff</h2>
             <button className="btn" onClick={() => runSimulationTest()} disabled={simulationStatus === 'loading'}>
-              {simulationStatus === 'loading' ? 'Calculating...' : 'Run Baseline Simulation Test'}
+              {simulationStatus === 'loading' ? 'Calculating...' : 'Run Isolated Price Baseline (600 × 100)'}
             </button>
           </div>
           <div className="meta-row">

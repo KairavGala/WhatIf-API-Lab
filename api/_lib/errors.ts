@@ -12,6 +12,7 @@ export type ErrorCategory =
   | 'INVALID_PROVIDER_RESPONSE'
   | 'SCHEMA_VALIDATION_ERROR'
   | 'SIMULATION_VALIDATION_ERROR'
+  | 'UNSUPPORTED_VARIABLE'
   | 'INTERNAL_ERROR';
 
 export interface AppErrorDetails {
@@ -46,6 +47,7 @@ export function defaultStatusCodeForCategory(category: ErrorCategory): number {
       return 400;
     case 'SCHEMA_VALIDATION_ERROR':
     case 'SIMULATION_VALIDATION_ERROR':
+    case 'UNSUPPORTED_VARIABLE':
       return 422;
     case 'RATE_LIMIT_ERROR':
       return 429;

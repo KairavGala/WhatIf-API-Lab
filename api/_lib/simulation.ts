@@ -7,6 +7,15 @@
  */
 
 import type { ProposedChange, InterpretProposal } from './schemas.js';
+import { AppError } from './errors.js';
+
+/**
+ * Variables actively supported and simulated by the M0 deterministic engine.
+ * Any proposed variable outside this set must be explicitly rejected.
+ */
+export const SIMULATABLE_VARIABLE_IDS = ['product_price'] as const;
+export type SimulatableVariableId = (typeof SIMULATABLE_VARIABLE_IDS)[number];
+export const SIMULATABLE_VARIABLE_ID_SET = new Set<string>(SIMULATABLE_VARIABLE_IDS);
 
 export interface SimulationState {
   product_price: number;
@@ -48,6 +57,22 @@ export function applyChangesToSimulation(
   currentState: SimulationState = INITIAL_SIMULATION_STATE,
   changes: ProposedChange[]
 ): SimulationResult {
+  // Explicit capability validation: Reject the ENTIRE proposal if even one variable is unsupported
+  for (const change of changes) {
+    if (!SIMULATABLE_VARIABLE_ID_SET.has(change.variable_id)) {
+      throw new AppError(
+        'UNSUPPORTED_VARIABLE',
+        `Variable '${change.variable_id}' is not supported by the M0 deterministic simulation engine. Supported variables: ${SIMULATABLE_VARIABLE_IDS.join(', ')}.`,
+        422,
+        undefined,
+        {
+          unsupportedVariable: change.variable_id,
+          supportedVariables: SIMULATABLE_VARIABLE_IDS,
+        }
+      );
+    }
+  }
+
   let nextPrice = currentState.product_price;
   let nextUnits = currentState.units_sold;
 
@@ -55,8 +80,6 @@ export function applyChangesToSimulation(
     if (change.variable_id === 'product_price') {
       nextPrice = change.value;
     }
-    // marketing_budget could influence units in future models,
-    // but in M0 we demonstrate price changing revenue directly.
   }
 
   const nextRevenue = calculateRevenue(nextPrice, nextUnits);
