@@ -1,6 +1,6 @@
-import { generateText } from '../gemini.ts';
-import { AiTestRequestSchema } from '../schemas.ts';
-import { createErrorResponse, AppError } from '../errors.ts';
+import { generateText } from '../gemini.js';
+import { AiTestRequestSchema } from '../schemas.js';
+import { createErrorResponse, AppError } from '../errors.js';
 
 export async function handleAiTest(request: Request): Promise<Response> {
   if (request.method !== 'POST') {

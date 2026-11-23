@@ -1,10 +1,10 @@
-import { SimulationTestRequestSchema } from '../schemas.ts';
+import { SimulationTestRequestSchema } from '../schemas.js';
 import {
   INITIAL_SIMULATION_STATE,
   applyChangesToSimulation,
   applyProposal,
-} from '../simulation.ts';
-import { createErrorResponse } from '../errors.ts';
+} from '../simulation.js';
+import { createErrorResponse } from '../errors.js';
 
 export async function handleSimulationTest(request: Request): Promise<Response> {
   if (request.method !== 'POST') {

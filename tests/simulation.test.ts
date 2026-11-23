@@ -5,8 +5,8 @@ import {
   applyChangesToSimulation,
   applyProposal,
   INITIAL_SIMULATION_STATE,
-} from '../api/_lib/simulation.ts';
-import type { InterpretProposal } from '../api/_lib/schemas.ts';
+} from '../api/_lib/simulation.js';
+import type { InterpretProposal } from '../api/_lib/schemas.js';
 
 describe('Deterministic Simulation Engine - Arithmetic Proofs', () => {
   test('calculates base revenue deterministically: 500 * 100 = 50000', () => {

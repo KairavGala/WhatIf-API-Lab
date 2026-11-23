@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {
   mapUpstreamError,
   GEMINI_PROPOSAL_RESPONSE_SCHEMA,
-} from '../api/_lib/gemini.ts';
-import { sanitizeLogOutput } from '../api/_lib/config.ts';
+} from '../api/_lib/gemini.js';
+import { sanitizeLogOutput } from '../api/_lib/config.js';
 
 describe('Gemini Provider - Error Categorization', () => {
   test('maps 401/403 to AUTHENTICATION_ERROR', () => {

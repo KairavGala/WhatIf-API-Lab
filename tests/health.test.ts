@@ -1,6 +1,6 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { handleHealth } from '../api/_lib/handlers/health.ts';
+import { handleHealth } from '../api/_lib/handlers/health.js';
 
 describe('Health Handler', () => {
   test('returns 200 OK with valid health structure and no secret leaks', async () => {
@@ -39,7 +39,7 @@ describe('Health Handler', () => {
     delete process.env.GEMINI_API_KEY;
 
     try {
-      const { handleModels } = await import('../api/_lib/handlers/models.ts');
+      const { handleModels } = await import('../api/_lib/handlers/models.js');
       const req = new Request('http://localhost:5173/api/models', { method: 'GET' });
       const res = await handleModels(req);
 

@@ -8,6 +8,62 @@ interface HealthData {
   timeouts: { upstreamTimeoutMs: number; backendTimeoutMs: number; frontendTimeoutMs: number };
 }
 
+interface ApiResponse<T = unknown> {
+  ok: boolean;
+  status: number;
+  data: T | null;
+  errorMessage: string;
+}
+
+/**
+ * Reusable safe API response parser.
+ * Inspects HTTP status and Content-Type before parsing JSON.
+ * Gracefully handles non-JSON / Vercel error pages without throwing SyntaxError.
+ */
+async function parseApiResponse<T = unknown>(res: Response): Promise<ApiResponse<T>> {
+  const status = res.status;
+  const contentType = res.headers.get('content-type') || '';
+
+  if (contentType.includes('application/json')) {
+    try {
+      const data = await res.json();
+      if (!res.ok) {
+        const errorMsg = data?.error?.message || `HTTP ${status}: ${data?.error?.category || 'Request failed'}`;
+        return { ok: false, status, data, errorMessage: errorMsg };
+      }
+      return { ok: true, status, data, errorMessage: '' };
+    } catch {
+      // JSON parse failed despite content-type header
+    }
+  }
+
+  // Handle plain text or HTML error responses (e.g. from Vercel edge/gateway)
+  const rawText = await res.text().catch(() => '');
+  const isHtml = /<!DOCTYPE|<html/i.test(rawText);
+  let summary = `HTTP ${status}`;
+
+  if (res.status === 500) {
+    if (rawText.includes('FUNCTION_INVOCATION_FAILED')) {
+      summary = 'HTTP 500: Serverless Function Invocation Failed (check deployment logs)';
+    } else {
+      summary = 'HTTP 500: Internal Server Error';
+    }
+  } else if (res.status === 404) {
+    summary = `HTTP 404: Endpoint Not Found`;
+  } else if (res.status === 504) {
+    summary = `HTTP 504: Gateway Timeout`;
+  } else if (!isHtml && rawText.trim()) {
+    summary = `HTTP ${status}: ${rawText.trim().slice(0, 150)}`;
+  }
+
+  return {
+    ok: false,
+    status,
+    data: null,
+    errorMessage: summary,
+  };
+}
+
 export default function App() {
   // Health State
   const [health, setHealth] = useState<HealthData | null>(null);
@@ -44,9 +100,9 @@ export default function App() {
     setHealthError('');
     try {
       const res = await fetch('/api/health');
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error?.message || `HTTP ${res.status}`);
-      setHealth(data);
+      const parsed = await parseApiResponse<HealthData>(res);
+      if (!parsed.ok || !parsed.data) throw new Error(parsed.errorMessage);
+      setHealth(parsed.data);
       setHealthStatus('success');
     } catch (err: unknown) {
       setHealthStatus('error');
@@ -59,9 +115,9 @@ export default function App() {
     setModelsError('');
     try {
       const res = await fetch('/api/models');
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error?.message || `HTTP ${res.status}`);
-      setModels(data);
+      const parsed = await parseApiResponse(res);
+      if (!parsed.ok || !parsed.data) throw new Error(parsed.errorMessage);
+      setModels(parsed.data);
       setModelsStatus('success');
     } catch (err: unknown) {
       setModelsStatus('error');
@@ -78,9 +134,9 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ model: selectedModel, prompt: aiTestPrompt }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error?.message || `HTTP ${res.status}`);
-      setAiTestResult(data);
+      const parsed = await parseApiResponse(res);
+      if (!parsed.ok || !parsed.data) throw new Error(parsed.errorMessage);
+      setAiTestResult(parsed.data);
       setAiTestStatus('success');
     } catch (err: unknown) {
       setAiTestStatus('error');
@@ -97,9 +153,9 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ model: selectedModel, prompt: interpretPrompt }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error?.message || `HTTP ${res.status}`);
-      setInterpretResult(data);
+      const parsed = await parseApiResponse(res);
+      if (!parsed.ok || !parsed.data) throw new Error(parsed.errorMessage);
+      setInterpretResult(parsed.data);
       setInterpretStatus('success');
     } catch (err: unknown) {
       setInterpretStatus('error');
@@ -120,9 +176,9 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(bodyPayload),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error?.message || `HTTP ${res.status}`);
-      setSimulationResult(data);
+      const parsed = await parseApiResponse(res);
+      if (!parsed.ok || !parsed.data) throw new Error(parsed.errorMessage);
+      setSimulationResult(parsed.data);
       setSimulationStatus('success');
     } catch (err: unknown) {
       setSimulationStatus('error');

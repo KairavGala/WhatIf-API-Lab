@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   InterpretProposalSchema,
   ProposedChangeSchema,
-} from '../api/_lib/schemas.ts';
+} from '../api/_lib/schemas.js';
 
 describe('Schema Validation - Positive Tests', () => {
   test('validates standard well-formed proposal', () => {

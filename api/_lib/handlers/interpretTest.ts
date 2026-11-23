@@ -1,6 +1,6 @@
-import { generateStructuredProposal } from '../gemini.ts';
-import { InterpretRequestSchema, InterpretProposalSchema } from '../schemas.ts';
-import { createErrorResponse, AppError } from '../errors.ts';
+import { generateStructuredProposal } from '../gemini.js';
+import { InterpretRequestSchema, InterpretProposalSchema } from '../schemas.js';
+import { createErrorResponse, AppError } from '../errors.js';
 
 export async function handleInterpretTest(request: Request): Promise<Response> {
   if (request.method !== 'POST') {

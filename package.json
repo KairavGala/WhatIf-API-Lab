@@ -10,7 +10,7 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "test": "node --experimental-strip-types --test tests/health.test.ts tests/schemas.test.ts tests/simulation.test.ts tests/gemini.test.ts"
+    "test": "node --loader ./tests/loader.mjs --experimental-strip-types --test tests/health.test.ts tests/schemas.test.ts tests/simulation.test.ts tests/gemini.test.ts"
   },
   "dependencies": {
     "react": "^19.0.0",

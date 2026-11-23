@@ -4,8 +4,8 @@
  * and strict error categorization.
  */
 
-import { getConfig, sanitizeLogOutput } from './config.ts';
-import { AppError } from './errors.ts';
+import { getConfig, sanitizeLogOutput } from './config.js';
+import { AppError } from './errors.js';
 
 export interface GeminiModelInfo {
   name: string;

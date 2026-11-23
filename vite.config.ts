@@ -1,11 +1,11 @@
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { handleHealth } from './api/_lib/handlers/health.ts';
-import { handleModels } from './api/_lib/handlers/models.ts';
-import { handleAiTest } from './api/_lib/handlers/aiTest.ts';
-import { handleInterpretTest } from './api/_lib/handlers/interpretTest.ts';
-import { handleSimulationTest } from './api/_lib/handlers/simulationTest.ts';
+import { handleHealth } from './api/_lib/handlers/health.js';
+import { handleModels } from './api/_lib/handlers/models.js';
+import { handleAiTest } from './api/_lib/handlers/aiTest.js';
+import { handleInterpretTest } from './api/_lib/handlers/interpretTest.js';
+import { handleSimulationTest } from './api/_lib/handlers/simulationTest.js';
 
 /**
  * Local development middleware that maps `/api/*` directly to the

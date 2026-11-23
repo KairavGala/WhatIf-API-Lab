@@ -1,4 +1,4 @@
-import { getConfig } from '../config.ts';
+import { getConfig } from '../config.js';
 
 export async function handleHealth(_request: Request): Promise<Response> {
   const config = getConfig();

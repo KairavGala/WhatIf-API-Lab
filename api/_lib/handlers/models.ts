@@ -1,5 +1,5 @@
-import { listGeminiModels } from '../gemini.ts';
-import { createErrorResponse, AppError } from '../errors.ts';
+import { listGeminiModels } from '../gemini.js';
+import { createErrorResponse, AppError } from '../errors.js';
 
 export async function handleModels(request: Request): Promise<Response> {
   if (request.method !== 'GET') {

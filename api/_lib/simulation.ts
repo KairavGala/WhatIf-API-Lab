@@ -6,7 +6,7 @@
  * AI must never become the source of truth for numerical simulation results.
  */
 
-import type { ProposedChange, InterpretProposal } from './schemas.ts';
+import type { ProposedChange, InterpretProposal } from './schemas.js';
 
 export interface SimulationState {
   product_price: number;
