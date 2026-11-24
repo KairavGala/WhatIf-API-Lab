@@ -45,19 +45,70 @@ export const Navbar: React.FC<NavbarProps> = ({
     <nav className="navbar" role="navigation" aria-label="Main Navigation">
       <div className="navbar-brand-section">
         <div className="brand-logo" aria-hidden="true">
-          <svg width="28" height="28" viewBox="0 0 32 32" fill="none">
-            <rect width="32" height="32" rx="8" fill="url(#logo-grad)" />
-            <path
-              d="M9 16C9 12.134 12.134 9 16 9C19.866 9 23 12.134 23 16C23 19.866 19.866 23 16 23"
-              stroke="#FFFFFF"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-            />
-            <circle cx="16" cy="16" r="3" fill="#38BDF8" />
+          <svg width="28" height="28" viewBox="0 0 512 512" fill="none">
+            <rect width="512" height="512" rx="112" fill="url(#nav-bg)" />
+            <rect width="510" height="510" x="1" y="1" rx="111" fill="none" stroke="url(#nav-border)" stroke-width="3" opacity="0.8" />
+            <circle cx="256" cy="240" r="220" fill="url(#nav-ambient)" />
+            {/* Ripple waves */}
+            <circle cx="256" cy="230" r="96" fill="none" stroke="#38BDF8" stroke-width="3.5" stroke-dasharray="14 10" opacity="0.6" />
+            <circle cx="256" cy="230" r="170" fill="none" stroke="#818CF8" stroke-width="3" stroke-dasharray="22 14" opacity="0.35" />
+            {/* Primary DAG W Edges */}
+            <line x1="256" y1="230" x2="168" y2="368" stroke="url(#nav-edge-cl)" stroke-width="26" stroke-linecap="round" />
+            <line x1="168" y1="368" x2="84" y2="148" stroke="url(#nav-edge-lu)" stroke-width="26" stroke-linecap="round" />
+            <line x1="256" y1="230" x2="344" y2="368" stroke="url(#nav-edge-cr)" stroke-width="26" stroke-linecap="round" />
+            <line x1="344" y1="368" x2="428" y2="148" stroke="url(#nav-edge-ru)" stroke-width="26" stroke-linecap="round" />
+            {/* Inner highlight cores */}
+            <line x1="256" y1="230" x2="168" y2="368" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" opacity="0.45" />
+            <line x1="168" y1="368" x2="84" y2="148" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" opacity="0.3" />
+            <line x1="256" y1="230" x2="344" y2="368" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" opacity="0.45" />
+            <line x1="344" y1="368" x2="428" y2="148" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" opacity="0.3" />
+            {/* Nodes */}
+            <circle cx="84" cy="148" r="32" fill="#090D18" stroke="#818CF8" stroke-width="9" />
+            <circle cx="84" cy="148" r="17" fill="#818CF8" />
+            <circle cx="428" cy="148" r="32" fill="#090D18" stroke="#A855F7" stroke-width="9" />
+            <circle cx="428" cy="148" r="17" fill="#A855F7" />
+            <circle cx="168" cy="368" r="34" fill="#090D18" stroke="#3B82F6" stroke-width="10" />
+            <circle cx="168" cy="368" r="19" fill="#3B82F6" />
+            <circle cx="344" cy="368" r="34" fill="#090D18" stroke="#6366F1" stroke-width="10" />
+            <circle cx="344" cy="368" r="19" fill="#6366F1" />
+            {/* Center Catalyst Node */}
+            <circle cx="256" cy="230" r="70" fill="url(#nav-catalyst-glow)" />
+            <circle cx="256" cy="230" r="46" fill="#030508" stroke="#38BDF8" stroke-width="11" />
+            <circle cx="256" cy="230" r="28" fill="#38BDF8" />
+            <circle cx="256" cy="230" r="14" fill="#FFFFFF" />
             <defs>
-              <linearGradient id="logo-grad" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
-                <stop stopColor="#0284C7" />
-                <stop offset="1" stopColor="#0F172A" />
+              <linearGradient id="nav-bg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#0E1526" />
+                <stop offset="50%" stop-color="#090D18" />
+                <stop offset="100%" stop-color="#04060A" />
+              </linearGradient>
+              <linearGradient id="nav-border" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.85" />
+                <stop offset="100%" stop-color="#6366F1" stop-opacity="0.4" />
+              </linearGradient>
+              <radialGradient id="nav-ambient" cx="256" cy="240" r="220" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.3" />
+                <stop offset="100%" stop-color="#000000" stop-opacity="0" />
+              </radialGradient>
+              <radialGradient id="nav-catalyst-glow" cx="256" cy="230" r="70" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.9" />
+                <stop offset="100%" stop-color="#0284C7" stop-opacity="0" />
+              </radialGradient>
+              <linearGradient id="nav-edge-cl" x1="256" y1="230" x2="168" y2="368" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#38BDF8" />
+                <stop offset="100%" stop-color="#3B82F6" />
+              </linearGradient>
+              <linearGradient id="nav-edge-lu" x1="168" y1="368" x2="84" y2="148" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#3B82F6" />
+                <stop offset="100%" stop-color="#818CF8" />
+              </linearGradient>
+              <linearGradient id="nav-edge-cr" x1="256" y1="230" x2="344" y2="368" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#38BDF8" />
+                <stop offset="100%" stop-color="#6366F1" />
+              </linearGradient>
+              <linearGradient id="nav-edge-ru" x1="344" y1="368" x2="428" y2="148" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#6366F1" />
+                <stop offset="100%" stop-color="#A855F7" />
               </linearGradient>
             </defs>
           </svg>
