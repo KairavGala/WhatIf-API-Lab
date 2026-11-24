@@ -13,6 +13,7 @@ export type ErrorCategory =
   | 'SCHEMA_VALIDATION_ERROR'
   | 'SIMULATION_VALIDATION_ERROR'
   | 'UNSUPPORTED_VARIABLE'
+  | 'PAYLOAD_TOO_LARGE'
   | 'INTERNAL_ERROR';
 
 export interface AppErrorDetails {
@@ -49,6 +50,8 @@ export function defaultStatusCodeForCategory(category: ErrorCategory): number {
     case 'SIMULATION_VALIDATION_ERROR':
     case 'UNSUPPORTED_VARIABLE':
       return 422;
+    case 'PAYLOAD_TOO_LARGE':
+      return 413;
     case 'RATE_LIMIT_ERROR':
       return 429;
     case 'INVALID_PROVIDER_RESPONSE':

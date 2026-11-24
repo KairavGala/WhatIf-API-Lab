@@ -1,339 +1,493 @@
-import { useState, useEffect } from 'react';
-
-interface HealthData {
-  ok: boolean;
-  service: string;
-  runtime: { nodeVersion: string; platform: string };
-  gemini: { configured: boolean; baseUrl: string };
-  timeouts: { upstreamTimeoutMs: number; backendTimeoutMs: number; frontendTimeoutMs: number };
-}
-
-interface ApiResponse<T = unknown> {
-  ok: boolean;
-  status: number;
-  data: T | null;
-  errorMessage: string;
-}
-
-/**
- * Reusable safe API response parser.
- * Inspects HTTP status and Content-Type before parsing JSON.
- * Gracefully handles non-JSON / Vercel error pages without throwing SyntaxError.
- */
-async function parseApiResponse<T = unknown>(res: Response): Promise<ApiResponse<T>> {
-  const status = res.status;
-  const contentType = res.headers.get('content-type') || '';
-
-  if (contentType.includes('application/json')) {
-    try {
-      const data = await res.json();
-      if (!res.ok) {
-        const errorMsg = data?.error?.message || `HTTP ${status}: ${data?.error?.category || 'Request failed'}`;
-        return { ok: false, status, data, errorMessage: errorMsg };
-      }
-      return { ok: true, status, data, errorMessage: '' };
-    } catch {
-      // JSON parse failed despite content-type header
-    }
-  }
-
-  // Handle plain text or HTML error responses (e.g. from Vercel edge/gateway)
-  const rawText = await res.text().catch(() => '');
-  const isHtml = /<!DOCTYPE|<html/i.test(rawText);
-  let summary = `HTTP ${status}`;
-
-  if (res.status === 500) {
-    if (rawText.includes('FUNCTION_INVOCATION_FAILED')) {
-      summary = 'HTTP 500: Serverless Function Invocation Failed (check deployment logs)';
-    } else {
-      summary = 'HTTP 500: Internal Server Error';
-    }
-  } else if (res.status === 404) {
-    summary = `HTTP 404: Endpoint Not Found`;
-  } else if (res.status === 504) {
-    summary = `HTTP 504: Gateway Timeout`;
-  } else if (!isHtml && rawText.trim()) {
-    summary = `HTTP ${status}: ${rawText.trim().slice(0, 150)}`;
-  }
-
-  return {
-    ok: false,
-    status,
-    data: null,
-    errorMessage: summary,
-  };
-}
+import { useState, useMemo, useEffect, useCallback } from 'react';
+import type { BusinessSupplyInputs, BusinessSupplyOutputs, PresetScenario } from './engine/types.js';
+import {
+  propagateBusinessSupply,
+} from './engine/businessSupply.js';
+import {
+  loadScenarios,
+  createScenario,
+} from './engine/scenarios/storage.js';
+import type { SavedScenario } from './engine/scenarios/types.js';
+import { Navbar, type ActiveAppView } from './components/Navbar.js';
+import { PresetBar } from './components/PresetBar.js';
+import { KpiGrid } from './components/KpiGrid.js';
+import { InputControls } from './components/InputControls.js';
+import { DependencyVisualizer } from './components/DependencyVisualizer.js';
+import { SystemOverview } from './components/SystemOverview.js';
+import { AnalyticsView } from './components/AnalyticsView.js';
+import { ScenarioHubView } from './components/scenarios/ScenarioHubView.js';
+import { ComparisonView } from './components/comparison/ComparisonView.js';
+import { SaveScenarioModal } from './components/scenarios/SaveScenarioModal.js';
+import { ImportModal } from './components/scenarios/ImportModal.js';
+import { TimeSimulationView } from './components/timeline/TimeSimulationView.js';
+import { AiScenarioAssistant } from './components/ai/AiScenarioAssistant.js';
+import { ContextualAssistantDrawer } from './components/ai/ContextualAssistantDrawer.js';
+import {
+  buildStaticSimulationContext,
+  buildTimeSimulationContext,
+  buildScenarioComparisonContext,
+  buildAnalyticsContext,
+} from './engine/ai/contextBuilder.js';
+import { DEFAULT_SIMULATION_CONFIG } from './engine/timeline/index.js';
+import { compareScenarios } from './engine/scenarios/comparison.js';
+import type { SimulationRunConfig } from './engine/timeline/types.js';
+import { M0LabView } from './components/M0LabView.js';
+import { getDomain, DEFAULT_DOMAIN_ID, type DomainId } from './engine/domains/index.js';
+import { DomainSelectorModal } from './components/domains/DomainSelectorModal.js';
+import { OnboardingModal, hasCompletedOnboarding } from './components/onboarding/OnboardingModal.js';
+import { WorkspaceGuideBanner } from './components/onboarding/WorkspaceGuideBanner.js';
+import { ViewHeader } from './components/ViewHeader.js';
 
 export default function App() {
-  // Health State
-  const [health, setHealth] = useState<HealthData | null>(null);
-  const [healthStatus, setHealthStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
-  const [healthError, setHealthError] = useState<string>('');
+  const [activeView, setActiveView] = useState<ActiveAppView>('workspace');
+  const [activeDomainId, setActiveDomainId] = useState<DomainId>(DEFAULT_DOMAIN_ID);
+  const activeDomain = useMemo(() => getDomain(activeDomainId), [activeDomainId]);
+  const [isDomainSelectorOpen, setIsDomainSelectorOpen] = useState(false);
+  const [isOnboardingOpen, setIsOnboardingOpen] = useState<boolean>(() => !hasCompletedOnboarding());
 
-  // Models State
-  const [models, setModels] = useState<unknown>(null);
-  const [modelsStatus, setModelsStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
-  const [modelsError, setModelsError] = useState<string>('');
+  const [inputs, setInputs] = useState<Record<string, number>>(() => ({
+    ...activeDomain.baselineInputs,
+  }));
 
-  // AI Test State
-  const [selectedModel, setSelectedModel] = useState<string>('gemini-3.5-flash-lite');
-  const [aiTestPrompt, setAiTestPrompt] = useState<string>('Hello! Respond with: WhatIf M0 connection verified.');
-  const [aiTestResult, setAiTestResult] = useState<unknown>(null);
-  const [aiTestStatus, setAiTestStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
-  const [aiTestError, setAiTestError] = useState<string>('');
+  // Saved scenarios state & comparison selection
+  const [scenarios, setScenarios] = useState<SavedScenario[]>(() => loadScenarios());
+  const [selectedComparisonIds, setSelectedComparisonIds] = useState<string[]>(() => {
+    const loaded = loadScenarios(DEFAULT_DOMAIN_ID);
+    return loaded.slice(0, 3).map((s) => s.id);
+  });
+  const [loadedScenarioName, setLoadedScenarioName] = useState<string | null>('Standard Equilibrium');
 
-  // Interpret Test State
-  const [interpretPrompt, setInterpretPrompt] = useState<string>(
-    'Increase the product price to 600 and increase the marketing budget to 20000.'
+  // Filtered scenarios for active domain
+  const domainScenarios = useMemo(() => {
+    return scenarios.filter((s) => (s.domainId || 'business_supply') === activeDomainId);
+  }, [scenarios, activeDomainId]);
+
+  // Modal dialog & Assistant drawer states
+  const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [isAssistantOpen, setIsAssistantOpen] = useState(false);
+  const [pendingTimeConfig, setPendingTimeConfig] = useState<SimulationRunConfig | null>(null);
+
+  // Graph state: active selection & live propagation tracking
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
+  const [recalculatedNodeIds, setRecalculatedNodeIds] = useState<string[]>([]);
+  const [affectedNodeIds, setAffectedNodeIds] = useState<string[]>([]);
+
+  // Simulation outputs
+  const [outputs, setOutputs] = useState<Record<string, any>>(() =>
+    activeDomain.calculate(activeDomain.baselineInputs)
   );
-  const [interpretResult, setInterpretResult] = useState<unknown>(null);
-  const [interpretStatus, setInterpretStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
-  const [interpretError, setInterpretError] = useState<string>('');
 
-  // Simulation Test State
-  const [simulationResult, setSimulationResult] = useState<unknown>(null);
-  const [simulationStatus, setSimulationStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
-  const [simulationError, setSimulationError] = useState<string>('');
+  // Baseline outputs for comparison
+  const baselineOutputs = useMemo(
+    () => activeDomain.calculate(activeDomain.baselineInputs),
+    [activeDomain]
+  );
 
-  const fetchHealth = async () => {
-    setHealthStatus('loading');
-    setHealthError('');
-    try {
-      const res = await fetch('/api/health');
-      const parsed = await parseApiResponse<HealthData>(res);
-      if (!parsed.ok || !parsed.data) throw new Error(parsed.errorMessage);
-      setHealth(parsed.data);
-      setHealthStatus('success');
-    } catch (err: unknown) {
-      setHealthStatus('error');
-      setHealthError((err as Error).message);
-    }
-  };
+  // Live differential against baseline
+  const diff = useMemo(
+    () => activeDomain.computeDiff(outputs, baselineOutputs),
+    [outputs, baselineOutputs, activeDomain]
+  );
 
-  const fetchModels = async () => {
-    setModelsStatus('loading');
-    setModelsError('');
-    try {
-      const res = await fetch('/api/models');
-      const parsed = await parseApiResponse(res);
-      if (!parsed.ok || !parsed.data) throw new Error(parsed.errorMessage);
-      setModels(parsed.data);
-      setModelsStatus('success');
-    } catch (err: unknown) {
-      setModelsStatus('error');
-      setModelsError((err as Error).message);
-    }
-  };
+  // Check if current inputs differ from baseline
+  const isModified = useMemo(() => {
+    const base = activeDomain.baselineInputs;
+    return Object.keys(base).some((k) => inputs[k] !== base[k]);
+  }, [inputs, activeDomain]);
 
-  const runAiTest = async () => {
-    setAiTestStatus('loading');
-    setAiTestError('');
-    try {
-      const res = await fetch('/api/ai-test', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: selectedModel, prompt: aiTestPrompt }),
+  // Compute active simulation context for M7 Contextual Assistant
+  const activeAssistantContext = useMemo(() => {
+    if (activeView === 'timeline') {
+      const timeResult = activeDomain.timeSimulation.runSimulation({
+        ...DEFAULT_SIMULATION_CONFIG,
+        initialInputs: inputs as any,
       });
-      const parsed = await parseApiResponse(res);
-      if (!parsed.ok || !parsed.data) throw new Error(parsed.errorMessage);
-      setAiTestResult(parsed.data);
-      setAiTestStatus('success');
-    } catch (err: unknown) {
-      setAiTestStatus('error');
-      setAiTestError((err as Error).message);
+      return buildTimeSimulationContext(timeResult, 0);
     }
-  };
-
-  const runInterpretTest = async () => {
-    setInterpretStatus('loading');
-    setInterpretError('');
-    try {
-      const res = await fetch('/api/interpret-test', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: selectedModel, prompt: interpretPrompt }),
-      });
-      const parsed = await parseApiResponse(res);
-      if (!parsed.ok || !parsed.data) throw new Error(parsed.errorMessage);
-      setInterpretResult(parsed.data);
-      setInterpretStatus('success');
-    } catch (err: unknown) {
-      setInterpretStatus('error');
-      setInterpretError((err as Error).message);
+    if (activeView === 'comparison' && selectedComparisonIds.length >= 2) {
+      const compared = domainScenarios.filter((s) => selectedComparisonIds.includes(s.id));
+      if (compared.length >= 2 && compared.length <= 4) {
+        const compResult = compareScenarios(compared);
+        return buildScenarioComparisonContext(compared, compResult);
+      }
     }
-  };
-
-  const runSimulationTest = async (proposalPayload?: unknown) => {
-    setSimulationStatus('loading');
-    setSimulationError('');
-    try {
-      const bodyPayload = proposalPayload
-        ? { proposal: proposalPayload }
-        : { directChanges: [{ variable_id: 'product_price', value: 600 }] };
-
-      const res = await fetch('/api/simulation-test', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(bodyPayload),
-      });
-      const parsed = await parseApiResponse(res);
-      if (!parsed.ok || !parsed.data) throw new Error(parsed.errorMessage);
-      setSimulationResult(parsed.data);
-      setSimulationStatus('success');
-    } catch (err: unknown) {
-      setSimulationStatus('error');
-      setSimulationError((err as Error).message);
+    if (activeView === 'analytics') {
+      const insights = activeDomain.generateInsights(
+        inputs,
+        outputs,
+        activeDomain.baselineInputs,
+        baselineOutputs
+      );
+      return buildAnalyticsContext(inputs as any, outputs as any, baselineOutputs as any, insights);
     }
-  };
 
-  useEffect(() => {
-    fetchHealth();
+    return buildStaticSimulationContext(
+      inputs as any,
+      outputs as any,
+      activeDomain.baselineInputs as any,
+      baselineOutputs as any
+    );
+  }, [activeView, inputs, outputs, baselineOutputs, selectedComparisonIds, domainScenarios, activeDomain]);
+
+  // Refresh scenarios list from persistence
+  const refreshScenarios = useCallback(() => {
+    const updated = loadScenarios();
+    setScenarios(updated);
   }, []);
 
+  // Domain selection handler
+  const handleSelectDomain = useCallback((newDomainId: DomainId) => {
+    setActiveDomainId(newDomainId);
+    const newDomain = getDomain(newDomainId);
+    const nextInputs = { ...newDomain.baselineInputs };
+    setInputs(nextInputs);
+    setOutputs(newDomain.calculate(nextInputs));
+    setLoadedScenarioName(null);
+    setSelectedNodeId(null);
+    setRecalculatedNodeIds([]);
+    setAffectedNodeIds([]);
+    const activeDomainSaved = loadScenarios(newDomainId);
+    setScenarios(loadScenarios());
+    setSelectedComparisonIds(activeDomainSaved.slice(0, 3).map((s) => s.id));
+  }, []);
+
+  // Reset all to baseline
+  const handleReset = useCallback(() => {
+    const nextInputs = { ...activeDomain.baselineInputs };
+    setInputs(nextInputs);
+    setOutputs(activeDomain.calculate(nextInputs));
+    setLoadedScenarioName(activeDomain.id === 'business_supply' ? 'Standard Equilibrium' : 'Baseline Preset');
+    setRecalculatedNodeIds([]);
+    setAffectedNodeIds([]);
+  }, [activeDomain]);
+
+  // Live topological propagation when a single input variable changes
+  const handleInputChange = useCallback(
+    (key: any, val: number) => {
+      setInputs((prevInputs) => {
+        const nextInputs = {
+          ...prevInputs,
+          [key]: val,
+        };
+
+        if (activeDomain.id === 'business_supply') {
+          try {
+            const { outputs: nextOutputs, propagation } = propagateBusinessSupply(
+              [key as keyof BusinessSupplyInputs],
+              outputs as BusinessSupplyOutputs,
+              nextInputs as unknown as BusinessSupplyInputs
+            );
+            setOutputs(nextOutputs);
+            setRecalculatedNodeIds(propagation.recalculatedNodeIds);
+            setAffectedNodeIds(propagation.affectedNodeIds);
+            return nextInputs;
+          } catch {
+            // fallback
+          }
+        }
+
+        const nextOutputs = activeDomain.calculate(nextInputs);
+        const downstream = activeDomain.graph.getTransitiveDownstream(key);
+        setOutputs(nextOutputs);
+        setRecalculatedNodeIds([key]);
+        setAffectedNodeIds(downstream);
+        return nextInputs;
+      });
+    },
+    [outputs, activeDomain]
+  );
+
+  // Preset selection
+  const handleSelectScenarioPreset = useCallback((scenario: PresetScenario) => {
+    const scenarioInputs = { ...scenario.inputs };
+    setInputs(scenarioInputs);
+    setOutputs(activeDomain.calculate(scenarioInputs));
+    setLoadedScenarioName(scenario.name || scenario.title);
+    setRecalculatedNodeIds([]);
+    setAffectedNodeIds([]);
+  }, [activeDomain]);
+
+  // Load a saved scenario into active simulation workspace (independent snapshot)
+  const handleLoadSavedScenario = useCallback((scenario: SavedScenario) => {
+    const sDomainId = scenario.domainId || 'business_supply';
+    if (sDomainId !== activeDomainId) {
+      setActiveDomainId(sDomainId);
+    }
+    const targetDomain = getDomain(sDomainId);
+    const scenarioInputs = { ...scenario.inputs };
+    setInputs(scenarioInputs);
+    setOutputs(targetDomain.calculate(scenarioInputs));
+    setLoadedScenarioName(scenario.name);
+    setRecalculatedNodeIds([]);
+    setAffectedNodeIds([]);
+    setActiveView('workspace');
+  }, [activeDomainId]);
+
+  // Save active simulation state as new scenario snapshot
+  const handleSaveScenario = useCallback(
+    (name: string, description: string, category: string, color: string) => {
+      createScenario(name, description, inputs, category, color, activeDomainId);
+      refreshScenarios();
+      setLoadedScenarioName(name);
+    },
+    [inputs, activeDomainId, refreshScenarios]
+  );
+
+  // Toggle scenario selection for multi-scenario comparison
+  const handleToggleComparisonId = useCallback((id: string) => {
+    setSelectedComparisonIds((prev) => {
+      if (prev.includes(id)) {
+        return prev.filter((item) => item !== id);
+      }
+      if (prev.length >= 4) {
+        return prev;
+      }
+      return [...prev, id];
+    });
+  }, []);
+
+  // Keyboard shortcut listener (Alt+R to reset, Esc to reset or clear selection)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey && (e.key === 'r' || e.key === 'R')) {
+        e.preventDefault();
+        handleReset();
+      } else if (e.key === 'Escape') {
+        if (isSaveModalOpen) {
+          setIsSaveModalOpen(false);
+        } else if (isImportModalOpen) {
+          setIsImportModalOpen(false);
+        } else if (selectedNodeId) {
+          setSelectedNodeId(null);
+        } else if (isModified) {
+          e.preventDefault();
+          handleReset();
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [handleReset, isModified, selectedNodeId, isSaveModalOpen, isImportModalOpen]);
+
   return (
-    <div className="container">
-      <header>
-        <h1>
-          WhatIf <span className="badge-m0">M0 Lab</span>
-        </h1>
-        <p className="tagline">&ldquo;Change one thing. See what happens to everything else.&rdquo;</p>
-      </header>
+    <div className="whatif-app">
+      <Navbar
+        onReset={handleReset}
+        isModified={isModified}
+        activeView={activeView}
+        setActiveView={setActiveView}
+        activeDomain={activeDomain}
+        onOpenDomainSelector={() => setIsDomainSelectorOpen(true)}
+        onOpenSaveModal={() => setIsSaveModalOpen(true)}
+        onToggleAssistant={() => setIsAssistantOpen((prev) => !prev)}
+        onOpenTour={() => setIsOnboardingOpen(true)}
+        comparisonCount={selectedComparisonIds.length}
+        activeScenarioName={loadedScenarioName}
+      />
 
-      <div className="philosophy-banner">
-        <strong>Deterministic Simulation Principle:</strong> The simulation engine calculates. AI interprets, assists,
-        and explains. AI must never become the source of truth for numerical simulation results.
-      </div>
+      <main className="main-content">
+        <ViewHeader
+          view={activeView}
+          domain={activeDomain}
+          loadedScenarioName={loadedScenarioName}
+          isModified={isModified}
+          onOpenDomainSelector={() => setIsDomainSelectorOpen(true)}
+          onOpenSaveModal={() => setIsSaveModalOpen(true)}
+          onOpenTour={() => setIsOnboardingOpen(true)}
+          onReset={handleReset}
+        />
 
-      <div className="grid">
-        {/* Panel 1: Backend Health */}
-        <section className="card">
-          <div className="card-header">
-            <h2 className="card-title">1. Backend Health &amp; Configuration</h2>
-            <button className="btn" onClick={fetchHealth} disabled={healthStatus === 'loading'}>
-              {healthStatus === 'loading' ? 'Checking...' : 'Check Health'}
-            </button>
-          </div>
-          <div className="meta-row">
-            <span>Status: <strong className={`status-tag status-${healthStatus}`}>{healthStatus}</strong></span>
-            {health && (
-              <>
-                <span>Node: <strong>{health.runtime.nodeVersion}</strong></span>
-                <span>
-                  API Key Configured:{' '}
-                  <strong className={`status-tag status-${health.gemini.configured ? 'success' : 'error'}`}>
-                    {health.gemini.configured ? 'YES (configured)' : 'NO (missing in .env.local)'}
-                  </strong>
-                </span>
-              </>
-            )}
-          </div>
-          {healthError && <p className="status-tag status-error">{healthError}</p>}
-          {health && <pre>{JSON.stringify(health, null, 2)}</pre>}
-        </section>
+        {/* VIEW 1: Simulation Workspace */}
+        {activeView === 'workspace' && (
+          <div className="workspace-container">
+            <WorkspaceGuideBanner
+              domain={activeDomain}
+              onOpenTour={() => setIsOnboardingOpen(true)}
+            />
 
-        {/* Panel 2: Model Discovery */}
-        <section className="card">
-          <div className="card-header">
-            <h2 className="card-title">2. Gemini Model Discovery</h2>
-            <button className="btn" onClick={fetchModels} disabled={modelsStatus === 'loading'}>
-              {modelsStatus === 'loading' ? 'Querying...' : 'List Models'}
-            </button>
-          </div>
-          <div className="meta-row">
-            <span>Status: <strong className={`status-tag status-${modelsStatus}`}>{modelsStatus}</strong></span>
-          </div>
-          {modelsError && <p className="status-tag status-error">{modelsError}</p>}
-          {models ? <pre>{JSON.stringify(models, null, 2)}</pre> : <p style={{ color: 'var(--text-muted)' }}>Click &quot;List Models&quot; to discover available models from Gemini REST API.</p>}
-        </section>
+            {/* AI Scenario Assistant */}
+            <AiScenarioAssistant
+              currentInputs={inputs as any}
+              currentOutputs={outputs as any}
+              domainId={activeDomainId}
+              onApplyStaticInputs={(newInputs) => {
+                setInputs(newInputs);
+                setOutputs(activeDomain.calculate(newInputs));
+                setLoadedScenarioName('AI Proposed Scenario');
+                setRecalculatedNodeIds([]);
+                setAffectedNodeIds([]);
+              }}
+              onApplyTimeConfig={(newConfig) => {
+                setPendingTimeConfig(newConfig);
+                setActiveView('timeline');
+              }}
+            />
 
-        {/* Panel 3: Real Generation Test */}
-        <section className="card">
-          <div className="card-header">
-            <h2 className="card-title">3. Actual AI Generation Test</h2>
-            <button className="btn" onClick={runAiTest} disabled={aiTestStatus === 'loading'}>
-              {aiTestStatus === 'loading' ? 'Generating...' : 'Run Generation Test'}
-            </button>
+            {/* Quick exploratory presets */}
+            <PresetBar currentInputs={inputs} domain={activeDomain} onSelectScenario={handleSelectScenarioPreset} />
+
+            {/* Live KPI Cards */}
+            <KpiGrid
+              outputs={outputs}
+              diff={diff}
+              domain={activeDomain}
+              recalculatedNodeIds={recalculatedNodeIds}
+              selectedNodeId={selectedNodeId}
+              onSelectNode={setSelectedNodeId}
+            />
+
+            {/* Main Interactive Dual Layout */}
+            <div className="workspace-split">
+              <div className="split-left">
+                <InputControls
+                  inputs={inputs}
+                  domain={activeDomain}
+                  onChangeInput={handleInputChange}
+                  onHoverVariable={(k) => setHoveredNodeId(k)}
+                  hoveredVariable={hoveredNodeId}
+                  selectedVariable={selectedNodeId}
+                  onSelectVariable={setSelectedNodeId}
+                />
+              </div>
+
+              <div className="split-right">
+                <DependencyVisualizer
+                  inputs={inputs}
+                  outputs={outputs}
+                  domain={activeDomain}
+                  selectedNodeId={selectedNodeId}
+                  onSelectNode={setSelectedNodeId}
+                  hoveredNodeId={hoveredNodeId}
+                  onHoverNode={setHoveredNodeId}
+                  recalculatedNodeIds={recalculatedNodeIds}
+                  affectedNodeIds={affectedNodeIds}
+                  onChangeInput={handleInputChange}
+                />
+              </div>
+            </div>
+
+            {/* Systems Overview & Proof Log */}
+            <SystemOverview inputs={inputs} outputs={outputs} domain={activeDomain} />
           </div>
-          <div className="form-group">
-            <label>Model Identifier</label>
-            <input
-              type="text"
-              className="input-text"
-              value={selectedModel}
-              onChange={(e) => setSelectedModel(e.target.value)}
+        )}
+
+        {/* VIEW 2: Time-Based Simulation & Dynamic Evolution */}
+        {activeView === 'timeline' && (
+          <TimeSimulationView
+            activeWorkspaceInputs={inputs as any}
+            onSwitchToWorkspace={() => setActiveView('workspace')}
+            externalTimeConfig={pendingTimeConfig}
+          />
+        )}
+
+        {/* VIEW 3: Scenario Hub */}
+        {activeView === 'scenarios' && (
+          <ScenarioHubView
+            scenarios={domainScenarios}
+            selectedComparisonIds={selectedComparisonIds}
+            onToggleComparisonId={handleToggleComparisonId}
+            onLoadScenario={handleLoadSavedScenario}
+            onRefreshScenarios={refreshScenarios}
+            onOpenSaveModal={() => setIsSaveModalOpen(true)}
+            onOpenImportModal={() => setIsImportModalOpen(true)}
+            onSwitchToComparison={() => setActiveView('comparison')}
+          />
+        )}
+
+        {/* VIEW 3: Side-by-Side Comparison Workspace */}
+        {activeView === 'comparison' && (
+          <ComparisonView
+            allScenarios={domainScenarios}
+            selectedScenarioIds={selectedComparisonIds}
+            onToggleScenarioId={handleToggleComparisonId}
+            onLoadScenario={handleLoadSavedScenario}
+            onSwitchToHub={() => setActiveView('scenarios')}
+          />
+        )}
+
+        {/* VIEW 4: Advanced Visualisation & Analytics */}
+        {activeView === 'analytics' && (
+          <div className="analytics-container">
+            <PresetBar currentInputs={inputs} domain={activeDomain} onSelectScenario={handleSelectScenarioPreset} />
+
+            <AnalyticsView
+              inputs={inputs as any}
+              outputs={outputs as any}
+              baselineOutputs={baselineOutputs as any}
+              onSelectNode={(nodeId) => setSelectedNodeId(nodeId)}
+              onSwitchToSimulation={() => setActiveView('workspace')}
             />
           </div>
-          <div className="form-group">
-            <label>Prompt</label>
-            <input
-              type="text"
-              className="input-text"
-              value={aiTestPrompt}
-              onChange={(e) => setAiTestPrompt(e.target.value)}
-            />
-          </div>
-          <div className="meta-row">
-            <span>Status: <strong className={`status-tag status-${aiTestStatus}`}>{aiTestStatus}</strong></span>
-          </div>
-          {aiTestError && <p className="status-tag status-error">{aiTestError}</p>}
-          {aiTestResult ? <pre>{JSON.stringify(aiTestResult, null, 2)}</pre> : null}
-        </section>
+        )}
 
-        {/* Panel 4: Structured Interpretation Test */}
-        <section className="card">
-          <div className="card-header">
-            <h2 className="card-title">4. Structured Scenario Interpretation &amp; Validation</h2>
-            <button className="btn" onClick={runInterpretTest} disabled={interpretStatus === 'loading'}>
-              {interpretStatus === 'loading' ? 'Interpreting...' : 'Run Interpretation Test'}
-            </button>
+        {/* VIEW 5: Preserved M0 Diagnostic Lab */}
+        {activeView === 'm0-lab' && (
+          <div className="lab-container">
+            <M0LabView />
           </div>
-          <div className="form-group">
-            <label>User Request (Natural Language)</label>
-            <textarea
-              className="input-textarea"
-              value={interpretPrompt}
-              onChange={(e) => setInterpretPrompt(e.target.value)}
-            />
-          </div>
-          <div className="meta-row">
-            <span>Status: <strong className={`status-tag status-${interpretStatus}`}>{interpretStatus}</strong></span>
-          </div>
-          {interpretError && <p className="status-tag status-error">{interpretError}</p>}
-          {interpretResult ? (
-            <>
-              <pre>{JSON.stringify(interpretResult, null, 2)}</pre>
-              {/* @ts-expect-error dynamic response check */}
-              {interpretResult?.proposal && (
-                <div style={{ marginTop: '12px' }}>
-                  <button
-                    className="btn"
-                    style={{ background: 'var(--success)' }}
-                    // @ts-expect-error dynamic proposal pass
-                    onClick={() => runSimulationTest(interpretResult.proposal)}
-                  >
-                    Pass Validated Proposal to Deterministic Simulation Engine &rarr;
-                  </button>
-                </div>
-              )}
-            </>
-          ) : null}
-        </section>
+        )}
+      </main>
 
-        {/* Panel 5: Deterministic Simulation Engine */}
-        <section className="card">
-          <div className="card-header">
-            <h2 className="card-title">5. Deterministic Simulation Handoff</h2>
-            <button className="btn" onClick={() => runSimulationTest()} disabled={simulationStatus === 'loading'}>
-              {simulationStatus === 'loading' ? 'Calculating...' : 'Run Isolated Price Baseline (600 × 100)'}
-            </button>
-          </div>
-          <div className="meta-row">
-            <span>Status: <strong className={`status-tag status-${simulationStatus}`}>{simulationStatus}</strong></span>
-          </div>
-          {simulationError && <p className="status-tag status-error">{simulationError}</p>}
-          {simulationResult ? <pre>{JSON.stringify(simulationResult, null, 2)}</pre> : null}
-        </section>
-      </div>
+      {/* Save Scenario Modal Dialog */}
+      {isSaveModalOpen && (
+        <SaveScenarioModal
+          currentInputs={inputs as any}
+          onSave={handleSaveScenario}
+          onClose={() => setIsSaveModalOpen(false)}
+        />
+      )}
+
+      {/* Import Scenarios Modal Dialog */}
+      {isImportModalOpen && (
+        <ImportModal
+          onSuccess={(imported) => {
+            refreshScenarios();
+            if (imported.length > 0) {
+              handleLoadSavedScenario(imported[0]);
+            }
+          }}
+          onClose={() => setIsImportModalOpen(false)}
+        />
+      )}
+
+      {/* Domain Selection Modal Dialog */}
+      <DomainSelectorModal
+        isOpen={isDomainSelectorOpen}
+        activeDomainId={activeDomainId}
+        onSelectDomain={handleSelectDomain}
+        onClose={() => setIsDomainSelectorOpen(false)}
+      />
+
+      {/* Contextual Simulation Intelligence Assistant Drawer */}
+      <ContextualAssistantDrawer
+        isOpen={isAssistantOpen}
+        onClose={() => setIsAssistantOpen(false)}
+        activeContext={activeAssistantContext}
+        onTriggerRecommendation={(_prompt) => {
+          setActiveView('workspace');
+        }}
+      />
+
+      {/* Interactive Onboarding Tour Modal */}
+      <OnboardingModal
+        isOpen={isOnboardingOpen}
+        activeDomainId={activeDomainId}
+        onSelectDomain={handleSelectDomain}
+        onClose={() => setIsOnboardingOpen(false)}
+      />
+
+      <footer className="whatif-footer">
+        <div className="footer-content">
+          <span>
+            <strong>WhatIf</strong> &mdash; Multi-Domain System Simulation Platform &bull; M8 Multi-Domain Architecture
+          </span>
+          <span className="footer-meta">
+            Operations &bull; Finance &bull; SaaS Economics &bull; Cloud Infrastructure &bull; Zero AI Hallucination
+          </span>
+        </div>
+      </footer>
     </div>
   );
 }

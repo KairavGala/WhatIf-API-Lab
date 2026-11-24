@@ -16,10 +16,7 @@ export const ProposedChangeSchema = z.object({
   variable_id: z.string().refine((val) => ALLOWED_VARIABLE_ID_SET.has(val), {
     message: `Invalid variable_id. Allowed variables are: ${ALLOWED_VARIABLE_IDS.join(', ')}`,
   }),
-  value: z.number({
-    required_error: 'value is required',
-    invalid_type_error: 'value must be a number',
-  }).refine((v) => Number.isFinite(v) && v >= 0, {
+  value: z.number().refine((v) => Number.isFinite(v) && v >= 0, {
     message: 'value must be a finite, non-negative number',
   }),
 }).strict();

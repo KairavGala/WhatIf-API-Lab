@@ -6,6 +6,8 @@ import { handleModels } from './api/_lib/handlers/models.js';
 import { handleAiTest } from './api/_lib/handlers/aiTest.js';
 import { handleInterpretTest } from './api/_lib/handlers/interpretTest.js';
 import { handleSimulationTest } from './api/_lib/handlers/simulationTest.js';
+import { handleInterpretScenario } from './api/_lib/handlers/interpretScenario.js';
+import { handleExplainSimulation } from './api/_lib/handlers/explainSimulation.js';
 
 /**
  * Local development middleware that maps `/api/*` directly to the
@@ -31,6 +33,8 @@ function apiServerMiddlewarePlugin(): Plugin {
         else if (pathname === '/api/models') handler = handleModels;
         else if (pathname === '/api/ai-test') handler = handleAiTest;
         else if (pathname === '/api/interpret-test') handler = handleInterpretTest;
+        else if (pathname === '/api/interpret-scenario') handler = handleInterpretScenario;
+        else if (pathname === '/api/explain-simulation') handler = handleExplainSimulation;
         else if (pathname === '/api/simulation-test') handler = handleSimulationTest;
 
         if (!handler) {
